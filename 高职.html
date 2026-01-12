@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2025福建高职分类招考 - 交互式地图（完整修复版）</title>
+    
+    <!-- 核心库 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Markdown 解析库 -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <!-- Leaflet -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --panel-bg: rgba(15, 23, 42, 0.90);
+            --border-color: rgba(56, 189, 248, 0.2);
+            --accent-cyan: #22d3ee;
+            --accent-orange: #fb923c;
+        }
+        body { font-family: 'Noto Sans SC', sans-serif; background-color: var(--bg-dark); color: #e2e8f0; overflow: hidden; margin: 0; padding: 0; }
+        #map { height: 100vh; width: 100vw; z-index: 0; background: #242424; }
+        .leaflet-tile-pane { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 2px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--accent-cyan); }
+        .glass-panel { background: var(--panel-bg); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid var(--border-color); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5); }
+        .list-item-hover:hover { background: linear-gradient(90deg, rgba(34, 211, 238, 0.1) 0%, transparent 100%); border-left: 3px solid var(--accent-cyan); }
+        .slide-fade-enter-active, .slide-fade-leave-active { transition: all 0.3s ease; }
+        .slide-fade-enter-from, .slide-fade-leave-to { transform: translateX(20px); opacity: 0; }
+        .job-tip-enter-active, .job-tip-leave-active { transition: all 0.2s ease; }
+        .job-tip-enter-from, .job-tip-leave-to { opacity: 0; transform: translateY(-5px); }
+        .pop-enter-active, .pop-leave-active { transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        .pop-enter-from, .pop-leave-to { opacity: 0; transform: scale(0.8) translateY(20px); }
+        .custom-marker { position: relative; transition: transform 0.2s; }
+        /* 核心修改：支持图标背景图 */
+        .marker-dot { width: 100%; height: 100%; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 10px currentColor; background-color: currentColor; background-size: cover; background-position: center; background-repeat: no-repeat; }
+        .pulse-ring { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); border-radius: 50%; width: 100%; height: 100%; border: 2px solid currentColor; opacity: 0; animation: ripple 2s infinite; }
+        @keyframes ripple { 0% { width: 100%; height: 100%; opacity: 0.8; } 100% { width: 300%; height: 300%; opacity: 0; } }
+        .leaflet-control-attribution { background: rgba(0,0,0,0.5) !important; color: #aaa !important; }
+        .edit-input { background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(34, 211, 238, 0.3); color: white; border-radius: 4px; padding: 2px 4px; width: 100%; font-size: inherit; transition: border-color 0.2s; }
+        .edit-input:focus { outline: none; border-color: #22d3ee; background: rgba(0, 0, 0, 0.5); }
+        .edit-textarea { width: 100%; height: 100px; resize: none; line-height: 1.5; }
+        .badge-special { background: linear-gradient(90deg, #8b5cf6, #d946ef); border: 1px solid rgba(255,255,255,0.2); color: white; text-shadow: 0 1px 2px rgba(0,0,0,0.3); }
+        .badge-public { border-color: rgba(34, 211, 238, 0.3); color: #22d3ee; background-color: rgba(22, 78, 99, 0.4); }
+        .badge-private { border-color: rgba(251, 146, 60, 0.3); color: #fb923c; background-color: rgba(124, 45, 18, 0.4); }
+        .prose p { margin-bottom: 0.5em; }
+        .prose ul { list-style-type: disc; padding-left: 1.2em; margin-bottom: 0.5em; }
+        .prose strong { color: #22d3ee; font-weight: 600; }
+        
+        /* 图标上传覆盖层 */
+        .icon-upload-overlay {
+            position: absolute; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 0.2s; border-radius: 0.5rem; cursor: pointer;
+        }
+        .group:hover .icon-upload-overlay { opacity: 1; }
+        
+        /* 船政交通职业学院图标特殊样式 */
+        .icon-chuanzheng {
+            color: #0ea5e9; /* Sky blue */
+            background: white;
+            border: 2px solid #0ea5e9;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 0 15px #0ea5e9;
+        }
+    </style>
+</head>
+<body>
+
+<div id="app" class="relative w-full h-full">
+    <!-- 背景地图 -->
+    <div id="map"></div>
+
+    <!-- 隐藏的文件上传 Input -->
+    <input type="file" ref="fileInput" @change="handleImageUpload" accept="image/*" style="display: none;">
+
+    <!-- 顶部标题栏 -->
+    <div class="absolute top-0 left-0 right-0 z-[1000] p-4 pointer-events-none flex justify-between items-start">
+        <div class="glass-panel px-4 py-3 rounded-lg pointer-events-auto flex items-center gap-3 border-l-4 border-cyan-400">
+            <div class="bg-cyan-500/20 p-2 rounded-lg">
+                <i class="fa-solid fa-graduation-cap text-cyan-400 text-xl"></i>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold text-white tracking-wider leading-none">福建高职院校分布图</h1>
+                <p class="text-[10px] text-cyan-200/60 uppercase tracking-widest mt-1">
+                    2025年高职分类招考数据可视化
+                </p>
+            </div>
+        </div>
+        
+        <button @click="toggleSidebar" class="md:hidden glass-panel w-10 h-10 rounded-lg pointer-events-auto flex items-center justify-center text-cyan-400 hover:text-white transition">
+            <i class="fa-solid" :class="showSidebar ? 'fa-times' : 'fa-bars'"></i>
+        </button>
+    </div>
+
+    <!-- 左侧控制面板 -->
+    <div class="absolute top-24 bottom-4 left-4 w-80 flex flex-col gap-3 z-[1000] transition-transform duration-300 transform md:translate-x-0"
+         :class="showSidebar ? 'translate-x-0' : '-translate-x-[120%]'">
+        
+        <!-- 统计概览 -->
+        <div class="glass-panel rounded-xl p-3 grid grid-cols-2 gap-2 shrink-0">
+            <div class="bg-slate-800/50 rounded p-2 text-center border border-slate-700">
+                <div class="text-[10px] text-slate-400">公办院校</div>
+                <div class="text-lg font-bold text-cyan-400">{{ publicCount }}</div>
+            </div>
+            <div class="bg-slate-800/50 rounded p-2 text-center border border-slate-700">
+                <div class="text-[10px] text-slate-400">民办院校</div>
+                <div class="text-lg font-bold text-orange-400">{{ privateCount }}</div>
+            </div>
+        </div>
+
+        <!-- 搜索与筛选 -->
+        <div class="glass-panel rounded-xl p-3 shrink-0 space-y-2">
+            <div class="relative">
+                <i class="fa-solid fa-search absolute left-3 top-2.5 text-slate-500 text-xs"></i>
+                <input type="text" v-model="searchQuery" placeholder="搜索院校 / 城市..." 
+                    class="w-full pl-9 pr-3 py-2 bg-slate-800/50 border border-slate-700 rounded-lg text-xs text-cyan-100 placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition-all">
+            </div>
+            <div class="flex gap-2">
+                <select v-model="selectedCity" class="flex-1 bg-slate-800/50 text-slate-300 text-xs rounded-lg p-2 border border-slate-700 focus:border-cyan-500 outline-none">
+                    <option value="">全省区域</option>
+                    <option v-for="city in uniqueCities" :key="city" :value="city">{{ city }}</option>
+                </select>
+                <select v-model="selectedType" class="flex-1 bg-slate-800/50 text-slate-300 text-xs rounded-lg p-2 border border-slate-700 focus:border-cyan-500 outline-none">
+                    <option value="">办学性质</option>
+                    <option value="公办">公办</option>
+                    <option value="民办">民办</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- 院校列表 -->
+        <div class="glass-panel rounded-xl flex-1 overflow-hidden flex flex-col">
+            <div class="p-2 border-b border-slate-700/50 flex justify-between items-center bg-slate-900/50">
+                <span class="text-xs font-bold text-cyan-400 ml-1">院校列表 ({{ filteredColleges.length }})</span>
+            </div>
+            <div class="flex-1 overflow-y-auto p-1 space-y-1 custom-scroll">
+                <div v-for="college in filteredColleges" :key="college.id" 
+                     @click="focusCollege(college)"
+                     class="p-3 rounded-lg cursor-pointer transition-all list-item-hover border-l-2 border-transparent group"
+                     :class="activeCollege?.id === college.id ? 'bg-cyan-900/30 border-cyan-400' : ''">
+                    <div class="flex justify-between items-start">
+                        <div class="font-bold text-xs text-slate-200 group-hover:text-cyan-300 transition-colors">{{ college.name }}</div>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded border scale-90 origin-right"
+                              :class="getBadgeClass(college.type)">
+                            {{ college.type }}
+                        </span>
+                    </div>
+                    <div class="flex justify-between mt-1 text-[10px] text-slate-500">
+                        <span>{{ college.region }}</span>
+                        <div class="flex items-center gap-2">
+                            <span v-if="college.h25 && college.h25 !== '未公布' && college.h25 !== '未招生' && college.h25 !== '待更新'" class="text-emerald-500/80 font-mono">
+                                 Top:{{ college.h25 }}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 右侧详情面板 -->
+    <transition name="slide-fade">
+        <div v-if="activeCollege" class="absolute top-24 bottom-4 right-4 w-full md:w-96 z-[1001] flex flex-col pointer-events-none md:pointer-events-auto">
+            <div class="glass-panel rounded-2xl h-full flex flex-col overflow-hidden pointer-events-auto shadow-2xl shadow-black/80 border-t-4" 
+                 :class="getCategory(activeCollege).includes('公办') ? 'border-t-cyan-500' : 'border-t-orange-500'">
+                
+                <!-- 头部 -->
+                <div class="relative bg-slate-900/50 px-5 pt-5 pb-0 flex flex-col justify-end border-b border-slate-700">
+                    <!-- 顶部操作栏 -->
+                    <div class="absolute top-3 right-3 flex gap-2">
+                         <!-- 编辑开关 -->
+                        <button @click="toggleEdit" class="w-6 h-6 rounded-full bg-slate-800 text-slate-400 hover:text-cyan-400 hover:bg-slate-700 flex items-center justify-center transition" title="编辑数据">
+                            <i class="fa-solid" :class="isEditing ? 'fa-check text-emerald-400' : 'fa-pen'"></i>
+                        </button>
+                        <!-- 关闭按钮 -->
+                        <button @click="closeCard" class="w-6 h-6 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition hover:bg-slate-700">
+                            <i class="fa-solid fa-times text-xs"></i>
+                        </button>
+                    </div>
+
+                    
+                    <div class="flex items-start gap-3 mb-4">
+                        <!-- 院校图标 (可点击上传) -->
+                        <div @click="triggerFileUpload" class="group relative w-12 h-12 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-xl shrink-0 shadow-inner overflow-hidden cursor-pointer"
+                             :class="getCategory(activeCollege).includes('公办') ? 'text-cyan-400' : 'text-orange-400'">
+                             <!-- 显示已上传的图片 -->
+                             <img v-if="activeCollege.logo" :src="activeCollege.logo" class="w-full h-full object-cover">
+                             <!-- 默认图标 -->
+                             <i v-else class="fa-solid" :class="activeCollege.id === 1 ? 'fa-anchor' : 'fa-school'"></i>
+                             
+                             <!-- 悬停提示 (仅编辑模式) -->
+                             <div v-if="isEditing" class="icon-upload-overlay">
+                                 <i class="fa-solid fa-camera text-white text-sm"></i>
+                             </div>
+                        </div>
+                        <div class="flex-1">
+                            <h2 class="text-lg font-bold text-white leading-tight mb-1">{{ activeCollege.name }}</h2>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-slate-300 border border-slate-600">
+                                    {{ activeCollege.code }}
+                                </span>
+                                <span class="px-2 py-0.5 rounded text-[10px] border"
+                                      :class="getBadgeClass(activeCollege.type)">
+                                    {{ activeCollege.type }}
+                                </span>
+                                <span v-if="isEditing" class="text-[10px] text-emerald-400 animate-pulse ml-auto">
+                                    <i class="fa-solid fa-floppy-disk mr-1"></i>自动保存中
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 顶部 Tabs -->
+                    <div class="flex gap-4 text-xs font-bold items-center justify-between">
+                        <div class="flex gap-4">
+                            <button @click="activeTab = 'info'" 
+                                class="pb-3 border-b-2 transition-colors px-1"
+                                :class="activeTab === 'info' ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-slate-500 hover:text-slate-300'">
+                                院校概况
+                            </button>
+                            <button @click="activeTab = 'majors'" 
+                                class="pb-3 border-b-2 transition-colors px-1"
+                                :class="activeTab === 'majors' ? 'border-cyan-500 text-cyan-400' : 'border-transparent text-slate-500 hover:text-slate-300'">
+                                专业分数
+                            </button>
+                        </div>
+                        <!-- ✨ AI Analysis Button -->
+                        <button @click="askAiAboutCollege(activeCollege)" class="pb-3 text-xs text-purple-400 hover:text-purple-200 transition-colors flex items-center gap-1">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i> AI深度分析
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 内容区 -->
+                <div class="flex-1 overflow-y-auto custom-scroll bg-gradient-to-b from-slate-900/50 to-transparent relative">
+                    
+                    <!-- TAB 1: 院校概况 -->
+                    <div v-if="activeTab === 'info'" class="p-5 space-y-6">
+                        <!-- 分数线 -->
+                        <div>
+                            <h3 class="text-xs font-bold text-slate-400 uppercase mb-3 flex items-center gap-2">
+                                <i class="fa-solid fa-chart-simple text-cyan-500"></i> 历年投档分
+                            </h3>
+                            <div class="grid grid-cols-2 gap-3">
+                                <!-- 2025 数据 -->
+                                <div class="bg-slate-800/40 rounded-lg p-3 border border-slate-700 relative overflow-hidden">
+                                    <div class="absolute top-0 right-0 px-1.5 py-0.5 bg-emerald-500/20 text-emerald-400 text-[10px] rounded-bl-lg font-bold">2025</div>
+                                    <div class="text-[10px] text-slate-500 mb-1">最高分 / 最低分</div>
+                                    <div class="text-base font-bold text-white flex items-center gap-1">
+                                        <template v-if="!isEditing">
+                                            <!-- Highest Score & Arrow -->
+                                            <div class="flex items-center">
+                                                <span class="text-emerald-400">{{ activeCollege.h25 || '--' }}</span>
+                                                <i v-if="getTrend(activeCollege.h25, activeCollege.h24)" 
+                                                   :class="['fa-solid text-[10px] ml-1 scale-90', getTrend(activeCollege.h25, activeCollege.h24).icon, getTrend(activeCollege.h25, activeCollege.h24).color]">
+                                                </i>
+                                            </div>
+                                            <span class="text-slate-600 mx-1">/</span>
+                                            <!-- Lowest Score & Arrow -->
+                                            <div class="flex items-center">
+                                                <span class="text-slate-300">{{ activeCollege.l25 || '--' }}</span>
+                                                <i v-if="getTrend(activeCollege.l25, activeCollege.l24)" 
+                                                   :class="['fa-solid text-[10px] ml-1 scale-90', getTrend(activeCollege.l25, activeCollege.l24).icon, getTrend(activeCollege.l25, activeCollege.l24).color]">
+                                                </i>
+                                            </div>
+                                        </template>
+                                        <template v-else>
+                                            <input type="text" v-model="activeCollege.h25" class="edit-input w-16 text-emerald-400" placeholder="最高">
+                                            <span class="text-slate-500">/</span>
+                                            <input type="text" v-model="activeCollege.l25" class="edit-input w-16" placeholder="最低">
+                                        </template>
+                                    </div>
+                                </div>
+                                <!-- 2024 数据 -->
+                                <div class="bg-slate-800/40 rounded-lg p-3 border border-slate-700">
+                                    <div class="flex justify-between mb-1">
+                                        <span class="text-[10px] text-slate-500">2024年数据</span>
+                                    </div>
+                                    <div class="text-sm font-medium text-slate-300 flex items-center gap-1">
+                                        <template v-if="!isEditing">
+                                            {{ activeCollege.h24 || '--' }} <span class="text-slate-600">/</span> {{ activeCollege.l24 || '--' }}
+                                        </template>
+                                        <template v-else>
+                                            <input type="text" v-model="activeCollege.h24" class="edit-input w-14 text-xs" placeholder="最高">
+                                            <span class="text-slate-500">/</span>
+                                            <input type="text" v-model="activeCollege.l24" class="edit-input w-14 text-xs" placeholder="最低">
+                                        </template>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 🌟 王牌专业 (Ace Majors) -->
+                        <div v-if="activeCollege.ace_majors && activeCollege.ace_majors.length > 0">
+                            <h3 class="text-xs font-bold text-slate-400 uppercase mb-3 flex items-center gap-2">
+                                <i class="fa-solid fa-crown text-yellow-400"></i> 王牌专业 / 就业方向
+                            </h3>
+                            <div class="flex flex-wrap gap-2 mb-2">
+                                <span v-for="(major, idx) in activeCollege.ace_majors" :key="idx"
+                                      @mouseenter="hoveredJob = major.job"
+                                      @mouseleave="hoveredJob = null"
+                                      class="cursor-pointer px-2 py-1.5 bg-slate-800 border border-slate-600 hover:border-yellow-500/50 hover:bg-slate-700 text-slate-300 text-[11px] rounded transition-all duration-200">
+                                    {{ major.name }}
+                                </span>
+                            </div>
+                            <!-- 悬停显示就业方向 -->
+                            <transition name="job-tip">
+                                <div v-if="hoveredJob" class="text-[11px] text-emerald-400 bg-slate-900/80 p-3 rounded border border-emerald-500/30 shadow-lg flex items-start gap-2">
+                                    <i class="fa-solid fa-briefcase mt-0.5"></i>
+                                    <span>{{ hoveredJob }}</span>
+                                </div>
+                                <div v-else class="text-[10px] text-slate-600 h-[2rem] flex items-center">
+                                    <i class="fa-solid fa-mouse-pointer mr-1"></i> 鼠标悬停专业查看就业方向
+                                </div>
+                            </transition>
+                        </div>
+
+                        <!-- 宿舍环境 -->
+                        <div>
+                            <h3 class="text-xs font-bold text-slate-400 uppercase mb-3 flex items-center gap-2">
+                                <i class="fa-solid fa-bed text-orange-400"></i> 宿舍环境配置
+                            </h3>
+                            <div v-if="!isEditing" class="text-xs text-slate-300 bg-slate-800/40 p-4 rounded-lg border border-dashed border-slate-700 leading-relaxed relative">
+                                <i class="fa-solid fa-quote-left absolute top-2 left-2 text-slate-700 text-2xl -z-10"></i>
+                                {{ activeCollege.dorm || '暂无详细描述' }}
+                            </div>
+                            <textarea v-else v-model="activeCollege.dorm" class="edit-input edit-textarea p-2 text-xs" placeholder="输入宿舍配置描述..."></textarea>
+                        </div>
+
+                        <!-- 标签特色 -->
+                        <div>
+                            <h3 class="text-xs font-bold text-slate-400 uppercase mb-3 flex items-center gap-2">
+                                <i class="fa-solid fa-tags text-purple-400"></i> 办学特色
+                            </h3>
+                            <div v-if="!isEditing">
+                                <div v-if="activeCollege.tags" class="flex flex-wrap gap-2">
+                                    <span v-for="tag in activeCollege.tags.split(/[\/、]/)" :key="tag" 
+                                          class="px-2 py-1 bg-slate-800 text-slate-300 text-[10px] rounded border border-slate-700 hover:border-purple-500/50 transition-colors">
+                                        {{ tag }}
+                                    </span>
+                                </div>
+                                <span v-else class="text-[10px] text-slate-500">暂无标签</span>
+                            </div>
+                            <input v-else type="text" v-model="activeCollege.tags" class="edit-input text-xs" placeholder="特色标签 (用 / 分隔)">
+                        </div>
+                    </div>
+
+                    <!-- TAB 2: 专业分数 (Professional Scores) -->
+                    <div v-if="activeTab === 'majors'" class="p-0 flex flex-col h-full">
+                        
+                        <!-- 粘贴识别区域 -->
+                        <div v-if="isEditing" class="p-3 bg-slate-800/50 border-b border-slate-700 shrink-0">
+                            <textarea v-model="pasteData" class="w-full h-20 bg-slate-900 border border-slate-600 rounded p-2 text-[10px] text-slate-300 mb-2 focus:border-cyan-500 outline-none" placeholder="在此粘贴Excel或文本数据 (例如: 专业名 计划 最低分)"></textarea>
+                            <button @click="parseAndAddMajors" class="w-full py-1.5 bg-cyan-600 hover:bg-cyan-500 text-white text-xs rounded transition-colors flex items-center justify-center gap-1">
+                                <i class="fa-solid fa-wand-magic-sparkles"></i> 智能识别并添加
+                            </button>
+                        </div>
+
+                        <div class="flex-1 overflow-y-auto custom-scroll">
+                            <div v-if="activeCollege.majors && activeCollege.majors.length > 0">
+                                <div class="bg-slate-800/30 sticky top-0 z-10 grid grid-cols-2 text-[10px] text-slate-400 font-bold p-3 border-b border-slate-700 backdrop-blur">
+                                    <div>专业名称</div>
+                                    <div class="text-right">2025录取分</div>
+                                </div>
+                                <div class="divide-y divide-slate-800/50">
+                                    <div v-for="(major, idx) in activeCollege.majors" :key="idx" 
+                                        class="grid grid-cols-2 p-3 hover:bg-slate-800/30 transition-colors text-xs items-center group">
+                                        <div class="text-slate-300 font-medium">{{ major.name }}</div>
+                                        <div class="text-right flex items-center justify-end gap-2">
+                                            <span class="font-mono text-emerald-400 font-bold">{{ major.score }}</span>
+                                            <button v-if="isEditing" @click="removeMajor(idx)" class="text-red-500 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                <i class="fa-solid fa-times"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div v-else class="flex flex-col items-center justify-center h-40 text-slate-500 mt-10">
+                                <i class="fa-solid fa-folder-open text-3xl mb-3 opacity-30"></i>
+                                <p class="text-xs">暂无该校2025专业分数详情</p>
+                                <p v-if="isEditing" class="text-[10px] mt-1 text-cyan-500">请使用上方输入框粘贴数据</p>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+                
+                <!-- 底部 -->
+                <div class="p-4 border-t border-slate-700 bg-slate-900/80">
+                    <a :href="'https://www.baidu.com/s?wd=' + activeCollege.name + '官网'" target="_blank" 
+                       class="block w-full py-2.5 bg-slate-800 hover:bg-cyan-600 text-slate-300 hover:text-white text-center rounded-lg font-medium text-xs transition-all flex items-center justify-center gap-2 group">
+                        <span>访问学校官网</span>
+                        <i class="fa-solid fa-arrow-right group-hover:translate-x-1 transition-transform"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </transition>
+
+    <!-- ✨ AI Chat Interface -->
+    <div class="fixed bottom-6 right-6 z-[1002] flex flex-col items-end pointer-events-auto">
+        <!-- Chat Window -->
+        <transition name="pop">
+            <div v-if="isChatOpen" class="w-80 md:w-96 h-[500px] mb-4 glass-panel rounded-2xl flex flex-col overflow-hidden shadow-2xl border border-slate-600/50">
+                <!-- Header -->
+                <div class="bg-gradient-to-r from-purple-600 to-blue-600 p-3 flex justify-between items-center shrink-0">
+                    <div class="flex items-center gap-2">
+                        <i class="fa-solid fa-robot text-white"></i>
+                        <span class="font-bold text-white text-sm">AI 志愿填报助手</span>
+                    </div>
+                    <button @click="toggleChat" class="text-white/80 hover:text-white">
+                        <i class="fa-solid fa-minus"></i>
+                    </button>
+                </div>
+                <!-- Messages -->
+                <div class="flex-1 overflow-y-auto p-4 space-y-3 custom-scroll bg-slate-900/80" ref="chatContainer">
+                    <div v-for="(msg, i) in chatMessages" :key="i" class="flex flex-col">
+                        <div :class="['max-w-[85%] rounded-xl p-3 text-xs leading-relaxed', msg.role === 'user' ? 'bg-blue-600 text-white self-end rounded-tr-none' : 'bg-slate-700 text-slate-200 self-start rounded-tl-none border border-slate-600']">
+                            <div v-if="msg.role === 'model'" v-html="renderMarkdown(msg.text)" class="prose prose-invert max-w-none"></div>
+                            <div v-else>{{ msg.text }}</div>
+                        </div>
+                    </div>
+                    <div v-if="isAiLoading" class="self-start bg-slate-700 rounded-xl p-3 rounded-tl-none border border-slate-600">
+                        <div class="flex gap-1">
+                            <div class="w-2 h-2 bg-slate-400 rounded-full animate-bounce"></div>
+                            <div class="w-2 h-2 bg-slate-400 rounded-full animate-bounce delay-100"></div>
+                            <div class="w-2 h-2 bg-slate-400 rounded-full animate-bounce delay-200"></div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Input -->
+                <div class="p-3 bg-slate-800 border-t border-slate-700 shrink-0">
+                    <div class="flex gap-2">
+                        <input type="text" v-model="chatInput" @keyup.enter="sendMessage" placeholder="问问AI关于院校、分数的问题..." 
+                            class="flex-1 bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500">
+                        <button @click="sendMessage" :disabled="isAiLoading || !chatInput.trim()" 
+                            class="bg-blue-600 hover:bg-blue-500 text-white rounded-lg px-3 py-2 disabled:opacity-50 transition-colors">
+                            <i class="fa-solid fa-paper-plane"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </transition>
+
+        <!-- Toggle Button -->
+        <button @click="toggleChat" class="w-12 h-12 rounded-full bg-gradient-to-r from-purple-600 to-blue-600 text-white shadow-lg flex items-center justify-center hover:scale-110 transition-transform group">
+            <i class="fa-solid fa-wand-magic-sparkles text-lg group-hover:rotate-12 transition-transform"></i>
+        </button>
+    </div>
+
+</div>
+
+<script>
+    const { createApp, ref, computed, onMounted, watch, nextTick } = Vue;
+
+    // --- 1. Global Data Constants ---
+    
+    // 坐标转换算法
+    const PI = 3.1415926535897932384626;
+    const a = 6378245.0;
+    const ee = 0.00669342162296594323;
+
+    function transformLat(x, y) {
+        let ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+        ret += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+        ret += (20.0 * Math.sin(y * PI) + 40.0 * Math.sin(y / 3.0 * PI)) * 2.0 / 3.0;
+        ret += (160.0 * Math.sin(y / 12.0 * PI) + 320 * Math.sin(y * PI / 30.0)) * 2.0 / 3.0;
+        return ret;
+    }
+
+    function transformLon(x, y) {
+        let ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+        ret += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+        ret += (20.0 * Math.sin(x * PI) + 40.0 * Math.sin(x / 3.0 * PI)) * 2.0 / 3.0;
+        ret += (150.0 * Math.sin(x / 12.0 * PI) + 300.0 * Math.sin(x / 30.0 * PI)) * 2.0 / 3.0;
+        return ret;
+    }
+
+    function wgs84togcj02(lng, lat) {
+        let dLat = transformLat(lng - 105.0, lat - 35.0);
+        let dLon = transformLon(lng - 105.0, lat - 35.0);
+        let radLat = lat / 180.0 * PI;
+        let magic = Math.sin(radLat);
+        magic = 1 - ee * magic * magic;
+        let sqrtMagic = Math.sqrt(magic);
+        dLat = (dLat * 180.0) / ((a * (1 - ee)) / (magic * sqrtMagic) * PI);
+        dLon = (dLon * 180.0) / (a / sqrtMagic * Math.cos(radLat) * PI);
+        return [lng + dLon, lat + dLat];
+    }
+
+    // 坐标数据
+    const COLLEGE_COORDS = {
+        1: [26.0358, 119.2745], 2: [25.5230, 119.7820], 3: [26.0725, 119.1920], 4: [25.8200, 119.3300], 
+        5: [26.0780, 119.1850], 6: [26.0850, 119.2000], 10: [26.0400, 119.2600], 16: [25.9600, 119.5100], 
+        18: [24.6050, 118.2450], 19: [24.4500, 118.1700], 22: [24.6100, 118.0600], 23: [24.6200, 118.0700], 
+        24: [24.6150, 118.2300], 52: [24.5880, 118.0580], 27: [24.8950, 118.6300], 28: [24.9600, 118.6500], 
+        30: [24.8000, 118.5500], 32: [24.7800, 118.5600], 50: [24.9350, 118.6050], 51: [24.9600, 118.4200], 
+        37: [24.5133, 117.6473], 45: [26.6200, 118.1500], 48: [25.0754, 117.0177], 49: [27.0800, 119.6400]
+    };
+
+    const CITY_CENTERS = {
+        "福州": [26.0745, 119.2965], "福州、平潭": [25.5045, 119.7965], "福州闽侯": [26.1545, 119.1565], "福州长乐": [25.96, 119.51],
+        "厦门": [24.4798, 118.0894], "泉州": [24.8741, 118.6757], "泉州晋江": [24.80, 118.55], "泉州德化": [25.48, 118.24],
+        "泉州石狮": [24.73, 118.63], "泉州惠安": [25.03, 118.79], "泉州南安": [24.96, 118.42], "漳州": [24.5133, 117.6473],
+        "漳州漳浦": [24.11, 117.61], "莆田": [25.4540, 119.0075], "三明": [26.2634, 117.6386], "三明永安": [25.97, 117.36],
+        "南平": [26.6420, 118.1777], "南平武夷山": [27.75, 118.03], "龙岩": [25.0754, 117.0177], "宁德福安": [27.08, 119.64]
+    };
+
+    // 院校数据
+    const ALL_COLLEGES = [
+        { 
+            id: 1, name: "福建船政交通职业学院", type: "公办", region: "福州", h24: 665, l24: 604, h25: 668, l25: 621, code: 4001, tags: "国家示范/双高", dorm: "6-12人间，独立卫浴，有空调、热水器、公用洗衣机。费用约550元/年。",
+            ace_majors: [
+                { name: "航海技术", job: "远洋船长、大副" },
+                { name: "轮机工程", job: "轮机长、船舶管轮" }
+            ],
+            majors: [
+                { name: "城市轨道交通运营管理", score: "668" }, { name: "城市轨道交通通信信号技术", score: "667" }, { name: "机电一体化技术", score: "657" }, 
+                { name: "大数据与会计", score: "656" }, { name: "电气自动化技术", score: "654" }, { name: "无人机应用技术", score: "650" }, 
+                { name: "计算机应用技术", score: "649" }, { name: "大数据技术", score: "648" }, { name: "飞机机电设备维修", score: "647" }, 
+                { name: "新能源汽车技术", score: "646" }, { name: "机械制造及自动化", score: "645" }, { name: "城市轨道交通工程技术", score: "645" }, 
+                { name: "城市轨道交通机电技术", score: "644" }, { name: "计算机网络技术", score: "644" }, { name: "软件技术", score: "644" }, 
+                { name: "虚拟现实技术应用", score: "643" }, { name: "人工智能技术应用", score: "641" }, { name: "工业机器人技术", score: "640" }, 
+                { name: "汽车检测与维修技术", score: "640" }, { name: "通用航空器维修", score: "640" }, { name: "轮机工程技术", score: "639" }, 
+                { name: "汽车制造与试验技术", score: "638" }, { name: "电子商务", score: "638" }, { name: "智能网联汽车技术", score: "637" }, 
+                { name: "现代物流管理", score: "636" }, { name: "航海技术", score: "635" }, { name: "智能工程机械运用技术", score: "633" }, 
+                { name: "船舶工程技术", score: "632" }, { name: "关务与外贸服务", score: "631" }, { name: "建筑装饰工程技术", score: "630" }, 
+                { name: "市政工程技术", score: "630" }, { name: "智能交通技术", score: "629" }, { name: "空中乘务", score: "629" }, 
+                { name: "安全技术与管理", score: "628" }, { name: "市场营销", score: "628" }, { name: "测绘地理信息技术", score: "627" }, 
+                { name: "应急救援技术", score: "626" }, { name: "建设工程管理", score: "624" }, { name: "道路与桥梁工程技术", score: "623" }, 
+                { name: "建筑工程技术", score: "622" }, { name: "国际邮轮乘务管理", score: "622" }, { name: "环境工程技术", score: "621" }
+            ]
+        },
+        { id: 2, name: "福建信息职业技术学院", type: "公办", region: "福州、平潭", h24: 662, l24: 605, h25: 662, l25: 625, code: 4010, tags: "国家骨干/双高", dorm: "平潭校区4人间1300元，6人间970元。", ace_majors: [{ name: "软件技术", job: "Web开发" }, { name: "物联网应用", job: "智能家居开发" }], majors: [{ name: "软件技术", score: "662" }, { name: "物联网应用技术", score: "645" }, { name: "电子商务", score: "625" }] },
+        { id: 3, name: "福州职业技术学院", type: "公办", region: "福州", h24: 650, l24: 607, h25: 677, l25: 632, code: 4009, tags: "双高计划", dorm: "4/6/8人间，空调独卫。", ace_majors: [{ name: "机电一体化", job: "机器人调试" }], majors: [{ name: "大数据与会计", score: "677" }, { name: "机电一体化技术", score: "650" }, { name: "旅游管理", score: "632" }] },
+        { id: 4, name: "福建农业职业技术学院", type: "公办", region: "福州", h24: 640, l24: 575, h25: 650, l25: 598, code: 4005, tags: "省示范", dorm: "相思岭校区6人间970元。", ace_majors: [{ name: "园艺技术", job: "园林景观" }], majors: [{ name: "园艺技术", score: "650" }, { name: "畜牧兽医", score: "620" }] },
+        { id: 5, name: "福建卫生职业技术学院", type: "公办", region: "福州闽侯", h24: 679, l24: 589, h25: 686, l25: 607, code: 4002, tags: "医学类强校", dorm: "通常6人间，空调独卫。", ace_majors: [{ name: "护理", job: "医院护士" }], majors: [{ name: "临床医学", score: "686" }, { name: "护理", score: "650" }] },
+        { id: 6, name: "福建生物工程职业技术学院", type: "公办", region: "福州", h24: 626, l24: 592, h25: "未招生", l25: "未招生", code: 4013, tags: "生物医药", dorm: "6人间为主，配空调热水器。", ace_majors: [{name: "中药学", job: "中药调剂"}] },
+        // ID 7 Removed
+        { id: 8, name: "福建艺术职业学院", type: "公办", region: "福州闽侯", h24: 592, l24: 568, h25: 608, l25: 595, code: 4011, tags: "艺术特色", dorm: "标配6人间，有空调热水器。", ace_majors: [{name: "音乐表演", job: "歌手"}], majors: [{name: "艺术设计", score: "608"}, {name: "音乐表演", score: "595"}] },
+        { id: 10, name: "福建幼儿师范高等专科学校", type: "公办", region: "福州", h24: 617, l24: 580, h25: "未公布", l25: "未公布", code: 4015, tags: "师范类", dorm: "6-8人间。", ace_majors: [{name: "学前教育", job: "幼儿园教师"}] },
+        { id: 11, name: "闽江师范高等专科学校", type: "公办", region: "福州", h24: 644, l24: 571, h25: 654, l25: 608, code: 4016, tags: "师范类", dorm: "6人间空调独卫。", ace_majors: [{name: "小学教育", job: "小学教师"}] },
+        { id: 12, name: "福建华南女子职业学院", type: "民办", region: "福州", h24: 636, l24: 523, h25: 614, l25: 451, code: 4053, tags: "百年女校", dorm: "依山而建，环境优美。", ace_majors: [{name: "空中乘务", job: "空乘"}] },
+        { id: 13, name: "福州英华职业学院", type: "民办", region: "福州", h24: 610, l24: 509, h25: 606, l25: 568, code: 4051, tags: "百年老校", dorm: "新建学生公寓。", ace_majors: [{name: "计算机应用", job: "IT运维"}] },
+        { id: 14, name: "福州黎明职业技术学院", type: "民办", region: "福州", h24: 580, l24: 248, h25: 598, l25: 516, code: 4054, tags: "民办", dorm: "6人间，空调热水器。", ace_majors: [{name: "烹饪工艺", job: "厨师"}] },
+        { id: 15, name: "福州科技职业技术学院", type: "民办", region: "福州", h24: 600, l24: 421, h25: 599, l25: 547, code: 4052, tags: "民办", dorm: "标准学生公寓。", ace_majors: [{name: "建筑工程", job: "施工员"}] },
+        { id: 16, name: "福州软件职业技术学院", type: "民办", region: "福州长乐", h24: 615, l24: 428, h25: 612, l25: 565, code: 4055, tags: "网龙背景", dorm: "智能化宿舍。", ace_majors: [{name: "虚拟现实VR", job: "VR资源制作"}] },
+        { id: 17, name: "福州墨尔本理工职业学院", type: "民办", region: "福州", h24: 629, l24: 329, h25: 524, l25: 388, code: 4056, tags: "中外合作", dorm: "条件不错。", ace_majors: [{name: "国际商务", job: "外贸专员"}] },
+        { id: 18, name: "厦门海洋职业技术学院", type: "公办", region: "厦门", h24: "未招生", l24: "未招生", h25: 640, l25: 602, code: 4039, tags: "省示范/海洋特色", dorm: "6人间，配空调热水器独立卫浴。", ace_majors: [{ name: "水产养殖", job: "技术主管" }], majors: [{name: "航海技术", score: "640"}, {name: "水产养殖技术", score: "602"}] },
+        { id: 19, name: "厦门城市职业学院", type: "公办", region: "厦门", h24: 650, l24: 591, h25: 664, l25: 634, code: 4040, tags: "市属公办", dorm: "4-6人间，上床下桌。", ace_majors: [{ name: "学前教育", job: "幼儿园教师" }], majors: [{name: "数字媒体技术", score: "664"}, {name: "学前教育", score: "634"}] },
+        { id: 20, name: "厦门演艺职业学院", type: "民办", region: "厦门", h24: 521, l24: 298, h25: 574, l25: 289, code: 4062, tags: "艺术类", dorm: "环境清静。", ace_majors: [{name: "舞蹈表演", job: "演员"}] },
+        { id: 21, name: "厦门华天涉外职业技术学院", type: "民办", region: "厦门", h24: 634, l24: 220, h25: 578, l25: 221, code: 4059, tags: "民办", dorm: "标准公寓。", ace_majors: [{name: "航空服务", job: "机场地勤"}] },
+        { id: 22, name: "厦门兴才职业技术学院", type: "民办", region: "厦门", h24: 607, l24: 240, h25: "未公布", l25: "未公布", code: 4060, tags: "民办", dorm: "生活便利。", ace_majors: [{name: "教育类", job: "幼教"}] },
+        { id: 23, name: "厦门软件职业技术学院", type: "民办", region: "厦门", h24: 633, l24: 520, h25: "未公布", l25: "未公布", code: 4061, tags: "IT特色", dorm: "6人间。", ace_majors: [{name: "软件技术", job: "程序员"}] },
+        { id: 24, name: "厦门南洋职业学院", type: "民办", region: "厦门", h24: "未公布", l24: "未公布", h25: "未公布", l25: "未公布", code: 4058, tags: "民办", dorm: "花园式校园。", ace_majors: [{name: "工商管理", job: "销售"}] },
+        { id: 25, name: "厦门东海职业技术学院", type: "民办", region: "厦门", h24: 537, l24: 223, h25: 575, l25: 421, code: 4063, tags: "民办", dorm: "标准配置。", ace_majors: [{name: "财务管理", job: "出纳"}] },
+        { id: 26, name: "厦门安防科技职业学院", type: "民办", region: "厦门", h24: 446, l24: 230, h25: 567, l25: 267, code: 4064, tags: "民办", dorm: "环境较新。", ace_majors: [{name: "安全技术", job: "安防工程"}] },
+        { id: 52, name: "集美工业职业学院", type: "公办", region: "厦门", h24: "未招生", l24: "未招生", h25: "待更新", l25: "待更新", code: 3930, tags: "公办/新设", dorm: "设施完善。", ace_majors: [{name: "机械制造", job: "机床操作"}] },
+        { id: 27, name: "黎明职业大学", type: "公办职业本科", category: "公办", region: "泉州", h24: 642, l24: 619, h25: 647, l25: 604, code: 4026, tags: "国家示范/双高", dorm: "6人间为主，空调独卫。", ace_majors: [{ name: "高分子材料", job: "鞋材研发" }], majors: [{name: "服装设计与工艺", score: "647"}, {name: "建筑工程技术", score: "620"}] },
+        { id: 28, name: "泉州医学高等专科学校", type: "拟申报本科泉州医学院", category: "公办", region: "泉州", h24: "未公布", l24: "未公布", h25: 658, l25: 628, code: 4028, tags: "医学类", dorm: "标准公寓。", ace_majors: [{name: "临床医学", job: "基层医生"}], majors: [{name: "临床医学", score: "658"}, {name: "护理", score: "628"}] },
+        { id: 29, name: "泉州幼儿师范高等专科学校", type: "公办", region: "泉州", h24: 645, l24: 594, h25: 632, l25: 584, code: 4029, tags: "师范类", dorm: "环境优美。", ace_majors: [{name: "特殊教育", job: "特教老师"}] },
+        { id: 30, name: "泉州经贸职业技术学院", type: "公办", region: "泉州晋江", h24: 627, l24: 590, h25: 641, l25: 608, code: 4030, tags: "经贸特色", dorm: "整洁。", ace_majors: [{name: "大数据与会计", job: "会计"}], majors: [{name: "大数据与会计", score: "641"}] },
+        { id: 31, name: "泉州工艺美术职业学院", type: "公办", region: "泉州德化", h24: 610, l24: 575, h25: "未公布", l25: "未公布", code: 4027, tags: "美术特色", dorm: "依山而建。", ace_majors: [{name: "陶瓷设计", job: "陶瓷设计师"}] },
+        { id: 32, name: "泉州轻工职业学院", type: "民办", region: "泉州晋江", h24: 606, l24: 282, h25: "未公布", l25: "未公布", code: 4066, tags: "鞋服特色", dorm: "五星级宿舍。", ace_majors: [{name: "鞋类设计", job: "设计师"}] },
+        { id: 51, name: "泉州工程职业技术学院", type: "民办", region: "泉州南安", h24: 605, l24: 413, h25: 609, l25: 530, code: 4065, tags: "民办/工程", dorm: "标准公寓。", ace_majors: [{name: "汽车服务", job: "汽车销售"}] },
+        { id: 34, name: "泉州海洋职业学院", type: "民办", region: "泉州石狮", h24: "未公布", l24: "未公布", h25: "未公布", l25: "未公布", code: 4068, tags: "海洋/海员", dorm: "海景宿舍。", ace_majors: [{name: "航海技术", job: "海员"}] },
+        { id: 35, name: "泉州纺织服装职业学院", type: "民办", region: "泉州石狮", h24: 608, l24: 224, h25: "未公布", l25: "未公布", code: 4025, tags: "纺织特色", dorm: "较新。", ace_majors: [{name: "纺织技术", job: "跟单员"}] },
+        { id: 36, name: "泉州华光职业学院", type: "民办", region: "泉州惠安", h24: "未公布", l24: "未公布", h25: "未公布", l25: "未公布", code: 4067, tags: "摄影特色", dorm: "艺术氛围。", ace_majors: [{name: "摄影摄像", job: "摄影师"}] },
+        { id: 50, name: "福建电力职业技术学院", type: "公办", region: "泉州", h24: 635, l24: 605, h25: 651, l25: 629, code: 4043, tags: "电力/行业办学", dorm: "标准公寓。", ace_majors: [{name: "发电厂及电力系统", job: "电厂运维"}], majors: [{name: "发电厂及电力系统", score: "651"}] },
+        { id: 37, name: "漳州职业技术学院", type: "公办", region: "漳州", h24: 665, l24: 621, h25: 671, l25: 629, code: 4049, tags: "国家示范", dorm: "独立卫浴。", ace_majors: [{ name: "食品加工技术", job: "食品研发" }], majors: [{name: "计算机网络技术", score: "671"}] },
+        { id: 38, name: "漳州城市职业学院", type: "公办", region: "漳州", h24: 623, l24: 591, h25: 634, l25: 588, code: 4045, tags: "师范/城市", dorm: "一般为6人间。", ace_majors: [{name: "园林技术", job: "园林景观"}] },
+        { id: 39, name: "漳州卫生职业学院", type: "公办", region: "漳州", h24: 671, l24: 587, h25: 679, l25: 605, code: 4048, tags: "医学类", dorm: "新宿舍。", ace_majors: [{name: "中医学", job: "中医"}] },
+        { id: 40, name: "漳州理工职业学院", type: "民办", region: "漳州", h24: "未招生", l24: "未招生", h25: "未公布", l25: "未公布", code: 4070, tags: "民办", dorm: "龙文校区。", ace_majors: [{name: "印刷媒体", job: "图文设计"}] },
+        { id: 41, name: "漳州科技职业学院", type: "民办", region: "漳州漳浦", h24: 585, l24: 490, h25: 595, l25: 508, code: 4069, tags: "茶学特色", dorm: "6人间。", ace_majors: [{name: "茶艺与营销", job: "茶艺师"}] },
+        { id: 42, name: "湄洲湾职业技术学院", type: "公办", region: "莆田", h24: 643, l24: 591, h25: 647, l25: 609, code: 4038, tags: "化工/工艺", dorm: "条件极佳。", ace_majors: [{name: "应用化工", job: "化工厂工艺员"}] },
+        { id: 43, name: "福建水利电力职业技术学院", type: "公办", region: "三明永安", h24: 630, l24: 586, h25: 641, l25: 606, code: 4007, tags: "水利电力", dorm: "独立卫浴。", ace_majors: [{name: "水利水电", job: "水利施工"}] },
+        { id: 44, name: "三明医学科技职业学院", type: "公办", region: "三明", h24: 636, l24: 574, h25: 654, l25: 592, code: 4034, tags: "医学/工科", dorm: "规范。", ace_majors: [{name: "护理", job: "护士"}] },
+        { id: 45, name: "福建林业职业技术学院", type: "公办", region: "南平", h24: 639, l24: 590, h25: 638, l25: 611, code: 4004, tags: "国家示范/林业", dorm: "配空调。", ace_majors: [{ name: "林业技术", job: "林场技术员" }], majors: [{name: "林业技术", score: "638"}] },
+        { id: 46, name: "闽北职业技术学院", type: "公办", region: "南平", h24: 631, l24: 566, h25: 625, l25: 597, code: 4021, tags: "综合类", dorm: "环境清幽。", ace_majors: [{name: "食品工程", job: "食品加工"}] },
+        { id: 47, name: "武夷山职业学院", type: "民办", region: "南平武夷山", h24: 596, l24: 224, h25: 528, l25: 223, code: 4071, tags: "旅游特色", dorm: "环境优美。", ace_majors: [{name: "导游", job: "讲解员"}] },
+        { id: 48, name: "闽西职业技术学院", type: "公办", region: "龙岩", h24: 624, l24: 591, h25: 628, l25: 587, code: 4023, tags: "国家骨干", dorm: "通常配备空调。", ace_majors: [{name: "建筑工程", job: "建筑施工"}] },
+        { id: 49, name: "宁德职业技术学院", type: "公办", region: "宁德福安", h24: 621, l24: 581, h25: "未公布", l25: "未公布", code: 4044, tags: "茶学/电机", dorm: "逐步改善。", ace_majors: [{name: "茶叶加工", job: "茶厂技术员"}] }
+    ];
+
+    createApp({
+        setup() {
+            const loadInitialData = () => {
+                const saved = localStorage.getItem('fujian_colleges_data_v14'); // Version Updated
+                if (saved) {
+                    try {
+                        return JSON.parse(saved);
+                    } catch (e) {
+                        console.error("Failed to load saved data", e);
+                        return JSON.parse(JSON.stringify(ALL_COLLEGES));
+                    }
+                }
+                return JSON.parse(JSON.stringify(ALL_COLLEGES));
+            };
+
+            const colleges = ref(loadInitialData());
+            const searchQuery = ref("");
+            const selectedCity = ref("");
+            const selectedType = ref("");
+            const activeCollege = ref(null);
+            const showSidebar = ref(true);
+            const activeTab = ref('info'); 
+            const isEditing = ref(false); 
+            const hoveredJob = ref(null); 
+            const pasteData = ref(""); 
+            const toast = ref({ show: false, message: '', type: 'success' });
+            
+            // AI Chat State
+            const isChatOpen = ref(false);
+            const chatMessages = ref([
+                { role: 'model', text: '你好！我是你的福建高职志愿填报AI助手。' }
+            ]);
+            const chatInput = ref("");
+            const isAiLoading = ref(false);
+            const chatContainer = ref(null);
+            
+            let map = null;
+            let currentMarkers = [];
+
+            watch(colleges, (newVal) => {
+                localStorage.setItem('fujian_colleges_data_v14', JSON.stringify(newVal));
+            }, { deep: true });
+
+            const getCategory = (c) => c.category || c.type;
+
+            const publicCount = computed(() => colleges.value.filter(c => getCategory(c).includes('公办')).length);
+            const privateCount = computed(() => colleges.value.filter(c => getCategory(c).includes('民办')).length);
+
+            const filteredColleges = computed(() => {
+                return colleges.value.filter(c => {
+                    const q = searchQuery.value.toLowerCase();
+                    const matchSearch = c.name.toLowerCase().includes(q) || c.region.includes(q);
+                    const matchCity = selectedCity.value ? c.region.includes(selectedCity.value) : true;
+                    const matchType = selectedType.value ? getCategory(c).includes(selectedType.value) : true;
+                    return matchSearch && matchCity && matchType;
+                });
+            });
+
+            const uniqueCities = computed(() => {
+                const cities = new Set(colleges.value.map(c => c.region.split('、')[0]));
+                return Array.from(cities).sort();
+            });
+
+            const getBadgeClass = (type) => {
+                if(type === '公办职业本科' || type === '拟申报本科泉州医学院') return 'badge-special';
+                if(type.includes('公办')) return 'badge-public';
+                return 'badge-private';
+            };
+
+            const getCoords = (region, id) => {
+                if (COLLEGE_COORDS[id]) {
+                    const [lat, lng] = COLLEGE_COORDS[id];
+                    const gcj = wgs84togcj02(lng, lat);
+                    return [gcj[1], gcj[0]];
+                }
+                let base = CITY_CENTERS[region] || CITY_CENTERS["福州"];
+                if(!CITY_CENTERS[region]) {
+                    for(let k in CITY_CENTERS) {
+                        if(region.includes(k)) { base = CITY_CENTERS[k]; break; }
+                    }
+                }
+                const seed = id * 12345;
+                const lat = base[0] + (((seed % 100) / 1000) - 0.05); 
+                const lng = base[1] + (((seed % 88) / 800) - 0.05);
+                const gcj = wgs84togcj02(lng, lat);
+                return [gcj[1], gcj[0]]; 
+            };
+
+            const getTrend = (curr, prev) => {
+                const c = parseFloat(curr);
+                const p = parseFloat(prev);
+                if (isNaN(c) || isNaN(p) || c === p) return null;
+                return c > p 
+                    ? { icon: 'fa-arrow-up', color: 'text-red-500' }
+                    : { icon: 'fa-arrow-down', color: 'text-emerald-500' };
+            };
+
+            // Image Upload Handler
+            const triggerFileUpload = () => {
+                if (isEditing.value) { // Only allow upload in edit mode for safety/UX
+                    const input = document.querySelector('input[type="file"]');
+                    if (input) input.click();
+                } else {
+                    alert("请先点击右上角的编辑按钮（笔形图标）进入编辑模式，再点击图标进行上传。");
+                }
+            };
+
+            const handleImageUpload = (event) => {
+                const file = event.target.files[0];
+                if (!file) return;
+                
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    if (activeCollege.value) {
+                        activeCollege.value.logo = e.target.result;
+                        // Force update markers
+                        renderMarkers();
+                    }
+                };
+                reader.readAsDataURL(file);
+            };
+            
+            // Major Parser
+            const parseAndAddMajors = () => {
+                if (!pasteData.value.trim()) return;
+                
+                const lines = pasteData.value.split('\n');
+                const newMajors = [];
+                
+                lines.forEach(line => {
+                    // Optimized parsing logic for the provided format:
+                    // "普通高中类 城市轨道交通运营管理 20 668"
+                    
+                    const parts = line.trim().split(/\s+/); // Split by whitespace
+                    
+                    if (parts.length >= 2) {
+                        // The last part is likely the score
+                        let score = parts[parts.length - 1];
+                        // If score ends with non-digit (like copy artifact), trim it
+                        score = score.replace(/[^\d]/g, '');
+
+                        if (score && !isNaN(score) && score.length === 3) {
+                            // Name extraction strategy:
+                            // Remove the score from the end
+                            // Remove the plan count (second to last usually, typically < 1000)
+                            // Remove "普通高中类" or similar prefixes
+                            
+                            let nameParts = parts.slice(0, parts.length - 1); // Exclude score
+                            
+                            // Check if last remaining part is the plan count (number)
+                            if (nameParts.length > 0 && !isNaN(nameParts[nameParts.length - 1])) {
+                                nameParts.pop(); // Remove plan count
+                            }
+                            
+                            let name = nameParts.join(''); // Join remaining parts
+                            // Clean up prefixes
+                            name = name.replace("普通高中类", "")
+                                       .replace("中职...", "") // Add other categories if needed
+                                       .trim();
+                            
+                            if (name) {
+                                newMajors.push({ name, score });
+                            }
+                        }
+                    }
+                });
+
+                if (newMajors.length > 0) {
+                    if (!activeCollege.value.majors) activeCollege.value.majors = [];
+                    // Prepend new majors so they show at top, or append? Let's append but maybe filter dupes?
+                    // Simple append for now
+                    activeCollege.value.majors = [...activeCollege.value.majors, ...newMajors];
+                    pasteData.value = ""; // Clear
+                    alert(`成功识别并添加了 ${newMajors.length} 个专业！`);
+                } else {
+                    alert("未能识别有效数据。请确保格式类似：'普通高中类 专业名称 招生计划 最低分'");
+                }
+            };
+
+            const removeMajor = (idx) => {
+                if (activeCollege.value.majors) {
+                    activeCollege.value.majors.splice(idx, 1);
+                }
+            };
+
+            const renderMarkers = () => {
+                if(!map) return;
+                currentMarkers.forEach(m => map.removeLayer(m));
+                currentMarkers = [];
+
+                filteredColleges.value.forEach(college => {
+                    const coords = getCoords(college.region, college.id);
+                    const isActive = activeCollege.value && activeCollege.value.id === college.id;
+                    const isSpecial = college.type === '公办职业本科' || college.type === '拟申报本科泉州医学院';
+                    
+                    let color = isActive ? '#a855f7' : (getCategory(college).includes('公办') ? '#22d3ee' : '#fb923c');
+                    if(isSpecial && !isActive) color = '#d946ef';
+                    
+                    // Custom Icon Logic
+                    let iconHtml;
+                    if (college.logo) {
+                        iconHtml = `
+                            <div class="custom-marker" style="width: ${isActive?40:30}px; height: ${isActive?40:30}px; color: ${color};">
+                                ${isActive ? '<div class="pulse-ring"></div>' : ''}
+                                <div class="marker-dot" style="background-image: url('${college.logo}'); border-color: ${color};"></div>
+                            </div>
+                        `;
+                    } else if (college.id === 1) {
+                         iconHtml = `
+                            <div class="custom-marker" style="width: ${isActive?30:20}px; height: ${isActive?30:20}px; color: ${color};">
+                                ${isActive ? '<div class="pulse-ring"></div>' : ''}
+                                <div class="marker-dot" style="display: flex; align-items: center; justify-content: center;">
+                                    <i class="fa-solid fa-anchor text-white text-xs"></i>
+                                </div>
+                            </div>
+                        `;
+                    } else {
+                         iconHtml = `
+                            <div class="custom-marker" style="width: ${isActive?30:20}px; height: ${isActive?30:20}px; color: ${color};">
+                                ${isActive ? '<div class="pulse-ring"></div>' : ''}
+                                <div class="marker-dot"></div>
+                            </div>
+                        `;
+                    }
+
+                    const icon = L.divIcon({
+                        className: 'custom-marker-container',
+                        html: iconHtml,
+                        iconSize: [isActive?30:20, isActive?30:20],
+                        iconAnchor: [isActive?15:10, isActive?15:10]
+                    });
+
+                    const marker = L.marker(coords, { icon: icon }).addTo(map);
+                    
+                    marker.bindTooltip(college.name, {
+                        permanent: false,
+                        direction: 'top',
+                        offset: [0, -15],
+                        className: 'bg-slate-900 text-white px-2 py-1 rounded border border-cyan-500/50 text-xs font-bold'
+                    });
+
+                    marker.on('click', () => {
+                        focusCollege(college);
+                    });
+                    
+                    marker.collegeData = college;
+                    currentMarkers.push(marker);
+                });
+            };
+
+            const focusCollege = (college) => {
+                activeCollege.value = college;
+                activeTab.value = 'info'; 
+                isEditing.value = false; 
+                const coords = getCoords(college.region, college.id);
+                
+                map.flyTo(coords, 13, {
+                    animate: true,
+                    duration: 1.5
+                });
+
+                if(window.innerWidth < 768) {
+                    showSidebar.value = false;
+                }
+            };
+            
+            const closeCard = () => {
+                activeCollege.value = null;
+                isEditing.value = false;
+                map.flyTo([25.9, 118.3], 8, {
+                    animate: true,
+                    duration: 1.5
+                });
+            };
+
+            const resetFilters = () => {
+                searchQuery.value = "";
+                selectedCity.value = "";
+                selectedType.value = "";
+                closeCard();
+            };
+            
+            const toggleSidebar = () => {
+                showSidebar.value = !showSidebar.value;
+            };
+
+            const toggleEdit = () => {
+                isEditing.value = !isEditing.value;
+            };
+
+            const toggleChat = () => {
+                isChatOpen.value = !isChatOpen.value;
+                if(isChatOpen.value) {
+                    nextTick(() => scrollChatToBottom());
+                }
+            };
+
+            const scrollChatToBottom = () => {
+                if(chatContainer.value) {
+                    chatContainer.value.scrollTop = chatContainer.value.scrollHeight;
+                }
+            };
+
+            const askAiAboutCollege = (college) => {
+                if(!isChatOpen.value) isChatOpen.value = true;
+                const prompt = `请帮我深度分析一下${college.name}（代码${college.code}）。基于它的分数线（2024年：${college.h24}/${college.l24}，2025年：${college.h25}/${college.l25}）、宿舍条件（${college.dorm}）和王牌专业（${college.ace_majors ? college.ace_majors.map(m=>m.name).join('、') : '暂无数据'}），给我一些报考建议。`;
+                chatInput.value = prompt;
+                sendMessage();
+            };
+
+            const sendMessage = async () => {
+                if(!chatInput.value.trim()) return;
+                
+                const userMsg = chatInput.value;
+                chatMessages.value.push({ role: 'user', text: userMsg });
+                chatInput.value = "";
+                isAiLoading.value = true;
+                nextTick(() => scrollChatToBottom());
+
+                try {
+                    const contextData = colleges.value.map(c => ({
+                        n: c.name, 
+                        r: c.region, 
+                        t: c.type, 
+                        s24: `${c.h24}/${c.l24}`, 
+                        s25: `${c.h25}/${c.l25}`, 
+                        tag: c.tags,
+                        maj: c.ace_majors ? c.ace_majors.map(m=>m.name).join(',') : ''
+                    }));
+
+                    const systemPrompt = `你是一个福建高职志愿填报专家助手。你的知识库包含以下院校数据（JSON格式简写：n=名称, r=地区, t=类型, s24=24年高/低分, s25=25年高/低分, tag=标签, maj=王牌专业）：
+                    ${JSON.stringify(contextData)}
+                    
+                    请根据以上数据和你的通用知识回答用户问题。`;
+
+                    const apiKey = ""; 
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [
+                                { role: "user", parts: [{ text: systemPrompt + "\n\n用户问题：" + userMsg }] }
+                            ]
+                        })
+                    });
+
+                    const data = await response.json();
+                    if(data.error) throw new Error(data.error.message);
+                    
+                    const aiText = data.candidates?.[0]?.content?.parts?.[0]?.text || "抱歉，我暂时无法回答这个问题。";
+                    chatMessages.value.push({ role: 'model', text: aiText });
+
+                } catch (error) {
+                    console.error("AI Error:", error);
+                    chatMessages.value.push({ role: 'model', text: "抱歉，AI连接出现问题，请稍后再试。（错误信息：" + error.message + "）" });
+                } finally {
+                    isAiLoading.value = false;
+                    nextTick(() => scrollChatToBottom());
+                }
+            };
+
+            const renderMarkdown = (text) => {
+                return marked.parse(text);
+            };
+
+            watch([filteredColleges, activeCollege], () => {
+                renderMarkers();
+            });
+
+            onMounted(() => {
+                map = L.map('map', {
+                    zoomControl: false,
+                    attributionControl: true
+                }).setView([25.9, 118.3], 8);
+
+                L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}', {
+                    subdomains: ['1', '2', '3', '4'],
+                    minZoom: 3,
+                    maxZoom: 18,
+                    attribution: '&copy; 高德地图 AutoNavi'
+                }).addTo(map);
+
+                L.control.zoom({
+                    position: 'bottomright'
+                }).addTo(map);
+
+                renderMarkers();
+            });
+
+            return {
+                colleges,
+                filteredColleges,
+                uniqueCities,
+                publicCount,
+                privateCount,
+                searchQuery,
+                selectedCity,
+                selectedType,
+                activeCollege,
+                showSidebar,
+                activeTab,
+                isEditing,
+                hoveredJob,
+                focusCollege,
+                resetFilters,
+                toggleSidebar,
+                closeCard,
+                toggleEdit,
+                getBadgeClass,
+                getCategory,
+                getTrend,
+                isChatOpen,
+                chatMessages,
+                chatInput,
+                isAiLoading,
+                toggleChat,
+                sendMessage,
+                renderMarkdown,
+                chatContainer,
+                askAiAboutCollege,
+                triggerFileUpload,
+                handleImageUpload,
+                pasteData,
+                parseAndAddMajors,
+                removeMajor,
+                toast // Expose toast
+            };
+        }
+    }).mount('#app');
+</script>
+<script type="module">
+  // Import the functions you need from the SDKs you need
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-app.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-analytics.js";
+  // TODO: Add SDKs for Firebase products that you want to use
+  // https://firebase.google.com/docs/web/setup#available-libraries
+
+  // Your web app's Firebase configuration
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+  const firebaseConfig = {
+    apiKey: "AIzaSyB8ulyuU2WgqdmkpIBpZdGNYRnA2waFQbU",
+    authDomain: "gaozhi-936f3.firebaseapp.com",
+    projectId: "gaozhi-936f3",
+    storageBucket: "gaozhi-936f3.firebasestorage.app",
+    messagingSenderId: "868851094603",
+    appId: "1:868851094603:web:cebce1c20f4e2256f8e9ce",
+    measurementId: "G-ZW52HSKYSR"
+  };
+
+  // Initialize Firebase
+  const app = initializeApp(firebaseConfig);
+  //const analytics = getAnalytics(app);
+</script>
+</body>
+</html>
